@@ -20,6 +20,8 @@ export default function EditorialLoginPage({
 
   // Form Fields
   const [mobileNumber, setMobileNumber] = useState(phone || '9876543210');
+  const [fullName, setFullName] = useState('');
+  const [isRegistering, setIsRegistering] = useState(false);
   const [password, setPassword] = useState('karigar2026');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -38,46 +40,93 @@ export default function EditorialLoginPage({
     speakText(promptText, language);
   };
 
-  const handleLoginSubmit = (e) => {
-    if (e) e.preventDefault();
-    setError('');
+ 
+const handleLoginSubmit = async (e) => {
+  e.preventDefault();
+  setError('');
 
-    const clean = mobileNumber.replace(/\D/g, '');
-    if (!/^[6-9]\d{9}$/.test(clean)) {
-      setError(
-        language === 'hi'
-          ? 'कृपया वैध 10-अंकों का भारतीय मोबाइल नंबर दर्ज करें।'
-          : 'Please enter a valid 10-digit Indian mobile number.'
-      );
-      return;
+  const clean = mobileNumber.replace(/\D/g, '');
+
+  if (!/^[6-9]\d{9}$/.test(clean)) {
+    setError('Please enter a valid 10-digit Indian mobile number.');
+    return;
+  }
+
+  if (password.length < 4) {
+    setError('Please enter a password with at least 4 characters.');
+    return;
+  }
+
+  if (isRegistering && role === 'seller' && !fullName.trim()) {
+    setError('Please enter your full name.');
+    return;
+  }
+
+  setIsSubmitting(true);
+
+  try {
+    if (role !== 'seller') {
+      throw new Error('Buyer login is not connected yet.');
     }
 
-    if (password.length < 4) {
-      setError(
-        language === 'hi'
-          ? 'कृपया कम से कम 4 अक्षरों का पासवर्ड दर्ज करें।'
-          : 'Please enter a password with at least 4 characters.'
+    if (isRegistering) {
+      const registerResponse = await fetch(
+        'http://localhost:3001/api/register/seller',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: fullName.trim(),
+            phone: clean,
+            password,
+          }),
+        }
       );
-      return;
+
+      const registerData = await registerResponse.json();
+
+      if (!registerResponse.ok) {
+        throw new Error(registerData.message || 'Registration failed');
+      }
+
+      setIsRegistering(false);
+      setFullName('');
     }
 
-    setIsSubmitting(true);
+    const response = await fetch(
+      'http://localhost:3001/api/login/seller',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: clean,
+          password,
+        }),
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || 'Login failed');
+    }
+
     setPhone(clean);
 
-    setTimeout(() => {
-      setIsSubmitting(false);
-      if (role === 'seller') {
-        onProfileUpdate({
-          name: artisanProfile?.name || 'Sitadevi Paswan',
-          location: artisanProfile?.location || 'Jitwarpur, Bihar',
-          phone: clean,
-        });
-        onLoginSuccess('artisan', 'seller');
-      } else {
-        onLoginSuccess('shop', 'buyer');
-      }
-    }, 400);
-  };
+    onProfileUpdate({
+      name: data.user.name,
+      location: data.user.location || '',
+      phone: data.user.phone,
+    });
+
+    onLoginSuccess('artisan', 'seller');
+
+  } catch (error) {
+    setError(error.message || 'Unable to connect to server.');
+  } finally {
+    setIsSubmitting(false);
+  }
+};
 
   const handleGoogleLogin = () => {
     setPhone('9876543210');
@@ -227,6 +276,19 @@ export default function EditorialLoginPage({
 
             {/* Login Form */}
             <form onSubmit={handleLoginSubmit} className="space-y-3 pt-0.5">
+             {/* Seller Name Field */}
+{isRegistering && role === 'seller' && (
+  <div className="relative flex items-center">
+    <input
+      type="text"
+      required
+      value={fullName}
+      onChange={(e) => setFullName(e.target.value)}
+      placeholder="Enter your full name"
+      className="w-full pl-4 pr-4 py-2.5 rounded-xl border border-[#DECDB3] bg-[#F7F0E3]/70 text-xs sm:text-sm text-[#2C1D13] placeholder-[#8A7969] focus:border-[#B5532A] focus:outline-none focus:ring-2 focus:ring-[#B5532A]/20 transition"
+    />
+  </div>
+)}
               {/* Mobile Number Field */}
               <div className="relative flex items-center">
                 <Smartphone className="w-4 h-4 text-[#7A6752] absolute left-3.5 pointer-events-none" />
@@ -296,17 +358,19 @@ export default function EditorialLoginPage({
               )}
 
               {/* Primary Terracotta Login Button */}
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full bg-[#B84E27] hover:bg-[#9E3E1A] text-white py-2.5 sm:py-3 px-4 rounded-full text-sm font-bold shadow-md transition transform hover:-translate-y-0.5 cursor-pointer flex items-center justify-center gap-2 mt-2"
-              >
-                <span>
-                  {isSubmitting
-                    ? 'Logging in...'
-                    : `${language === 'hi' ? 'लॉगिन' : 'Login'} →`}
-                </span>
-              </button>
+            <button
+  type="submit"
+  disabled={isSubmitting}
+  className="w-full bg-[#B84E27] hover:bg-[#9E3E1A] text-white py-2.5 sm:py-3 px-4 rounded-full text-sm font-bold shadow-md transition transform hover:-translate-y-0.5 cursor-pointer flex items-center justify-center gap-2 mt-2"
+>
+  <span>
+    {isSubmitting
+      ? (isRegistering ? 'Registering...' : 'Logging in...')
+      : `${isRegistering
+          ? (language === 'hi' ? 'रजिस्टर' : 'Register')
+          : (language === 'hi' ? 'लॉगिन' : 'Login')} →`}
+  </span>
+</button>
             </form>
 
             {/* Divider */}
@@ -348,12 +412,17 @@ export default function EditorialLoginPage({
             <div className="text-center text-xs text-[#7A6752] pt-0.5">
               <span>{language === 'hi' ? 'खाता नहीं है? ' : "Don't have an account? "}</span>
               <button
-                type="button"
-                onClick={handleGoogleLogin}
-                className="text-[#B5532A] font-bold hover:underline cursor-pointer"
-              >
-                {language === 'hi' ? 'यहां रजिस्टर करें' : 'Register here'}
-              </button>
+  type="button"
+  onClick={() => {
+    setIsRegistering(!isRegistering);
+    setError('');
+  }}
+  className="text-[#B5532A] font-bold hover:underline cursor-pointer"
+>
+  {isRegistering
+    ? 'Login here'
+    : (language === 'hi' ? 'यहां रजिस्टर करें' : 'Register here')}
+</button>
             </div>
           </div>
 
